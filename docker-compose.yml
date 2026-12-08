@@ -89,6 +89,11 @@ configs:
         # answers in 3-5 s and holds every video search up; people can switch it on in Settings → Engines
         - name: vimeo
           disabled: true
+        # Brave hides its web results' addresses from other apps ("/go/v1/…",
+        # unlocked only in its own pages): every link would be dead. Its
+        # images, videos and news are not hidden and stay on.
+        - name: brave
+          disabled: true
         # a miss (most searches) often takes 2-3 s; the infobox is not worth the wait
         - name: wikipedia
           timeout: 1.2

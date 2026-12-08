@@ -251,10 +251,16 @@ func (c *SearXNG) Search(ctx context.Context, q Query) (*Response, error) {
 
 func (r *raw) response() *Response {
 	out := &Response{Results: []Result{}, Answers: []Answer{}, Infoboxes: []Infobox{}, Suggestions: []string{}, Corrections: []string{}, Unresponsive: []Unresponsive{}}
+	// an engine whose every link was dropped is told apart from one with no results
+	kept, dropped := map[string]bool{}, map[string]bool{}
 	for _, x := range r.Results {
-		if x.URL == "" {
+		if !Openable(x.URL) {
+			if x.URL != "" {
+				dropped[x.Engine] = true
+			}
 			continue
 		}
+		kept[x.Engine] = true
 		res := Result{URL: x.URL, Title: clean(x.Title), Content: clean(x.Content), Engine: x.Engine, Engines: x.Engines, Score: x.Score,
 			Category: x.Category, Author: x.Author, Metadata: x.Metadata, Resolution: x.Resolution, Source: x.Source, Length: str(x.Length)}
 		if res.Engines == nil {
@@ -313,6 +319,39 @@ func (r *raw) response() *Response {
 			out.Unresponsive = append(out.Unresponsive, Unresponsive{Engine: str(u[0]), Reason: str(u[1])})
 		}
 	}
+	for _, e := range sortedKeys(dropped) {
+		if !kept[e] {
+			out.Unresponsive = append(out.Unresponsive, Unresponsive{Engine: e, Reason: "hides its links"})
+		}
+	}
+	return out
+}
+
+// Openable reports whether a result's address can be opened from here. Web
+// addresses need a host: Brave's web results now come as its own cloaked
+// "/go/v1/…" paths that only its pages can turn back into the real address,
+// and SearXNG passes them on as "http:///go/v1/…", which browsers open as
+// "http://go/v1/…". A web result's host always has a dot (or is an IPv6
+// address). Other kinds (magnet:) stay.
+func Openable(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || raw == "" {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "", "http", "https":
+		h := u.Hostname()
+		return strings.Contains(h, ".") || strings.Contains(h, ":")
+	}
+	return true
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
 	return out
 }
 
