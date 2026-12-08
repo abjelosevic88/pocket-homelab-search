@@ -89,6 +89,12 @@ configs:
         # answers in 3-5 s and holds every video search up; people can switch it on in Settings → Engines
         - name: vimeo
           disabled: true
+        # SearXNG leaves almost every web engine off now (2026-12): these two
+        # still answer from a home address without CAPTCHAs, next to Google CSE
+        - name: yahoo
+          disabled: false
+        - name: bing
+          disabled: false
         # Brave hides its web results' addresses from other apps ("/go/v1/…",
         # unlocked only in its own pages): every link would be dead. Its
         # images, videos and news are not hidden and stay on.
