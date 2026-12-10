@@ -114,6 +114,13 @@ type Settings struct {
 	// on that are off by default (SearXNG's own defaults otherwise).
 	EnginesOff []string `json:"engines_off"`
 	EnginesOn  []string `json:"engines_on"`
+	// RestrictedEngines (box-wide, an admin's choice): the Google, Yahoo and
+	// YouTube engines may be asked. Their terms do not allow searches by a
+	// program, so they stay off until an admin switches them on, on their own
+	// responsibility; By and At say who did and when.
+	RestrictedEngines   bool   `json:"restricted_engines"`
+	RestrictedEnginesBy string `json:"restricted_engines_by"`
+	RestrictedEnginesAt string `json:"restricted_engines_at"`
 
 	// History.
 	History     bool `json:"history"`      // remember searches

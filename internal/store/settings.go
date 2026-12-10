@@ -10,7 +10,8 @@ const DefaultTitle = "Pocket Search"
 
 // boxKeys are the settings shared by the whole box (admin-only); every other
 // key is personal and lives in user_settings.
-var boxKeys = map[string]bool{"title": true, "setup_complete": true}
+var boxKeys = map[string]bool{"title": true, "setup_complete": true,
+	"restricted_engines": true, "restricted_engines_by": true, "restricted_engines_at": true}
 
 // defaults returns the settings a person starts with.
 func (s *Store) defaults() Settings {

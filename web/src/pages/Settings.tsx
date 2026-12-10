@@ -186,15 +186,29 @@ function General() {
 const ENGINE_CATS: [string, string][] = [['general', 'All'], ['images', 'Pictures'], ['videos', 'Videos'], ['news', 'News'], ['music', 'Music'], ['it', 'Code'], ['science', 'Science'], ['files', 'Files'], ['map', 'Maps'], ['social media', 'Social']]
 
 function EnginesTab() {
-  const { settings, setSettings } = useApp()
+  const { settings, setSettings, user } = useApp()
+  const isAdmin = user?.role === 'admin'
   const { toast } = useToast()
   const { run, status } = useTester()
   const [data, setData] = useState<Engines | null>(null)
   const [error, setError] = useState('')
   const [cat, setCat] = useState('general')
   const [confirmReset, setConfirmReset] = useState(false)
-  useEffect(() => { api.get<Engines>(`${V1}/engines`).then(setData).catch(e => setError(errMsg(e))) }, [])
+  const [confirmAllow, setConfirmAllow] = useState(false)
+  const loadEngines = () => api.get<Engines>(`${V1}/engines`).then(setData).catch(e => setError(errMsg(e)))
+  useEffect(() => { loadEngines() }, [])
   if (!settings) return <Loading />
+  const allowed = settings.restricted_engines
+
+  // The Google, Yahoo and YouTube engines: one switch for the whole box, an admin's.
+  const allow = async (v: boolean) => {
+    setConfirmAllow(false)
+    try {
+      setSettings(await api.put<SettingsT>(`${V1}/settings`, { restricted_engines: v }))
+      await loadEngines()
+      toast(v ? 'Google, Yahoo and YouTube engines are on for this box' : 'Google, Yahoo and YouTube engines are off')
+    } catch (e) { toast(errMsg(e), 'err') }
+  }
 
   const persist = async (off: string[], on: string[], msg?: string) => {
     try { const s = await api.put<SettingsT>(`${V1}/settings`, { engines_off: off, engines_on: on }); setSettings(s); if (msg) toast(msg) } catch (e) { toast(errMsg(e), 'err') }
@@ -221,6 +235,16 @@ function EnginesTab() {
         <b>There is no search engine yet.</b> The <code>docker-compose.yml</code> of Pocket Search starts one (SearXNG) next to the app — run it with <code>docker compose up -d</code>. Already have a SearXNG? Set <code>SEARXNG_URL</code> to it (with <code>search.formats: [html, json]</code> and <code>server.limiter: false</code> in its settings). Until then only your Pocket apps are searched.
       </div></div>}
       {settings.engine === 'demo' && <div className="callout info"><Icon name="info" size={15} /><div>This is the demo engine: results are made up so the app can be tried without SearXNG.</div></div>}
+      <Section title="Google, Yahoo and YouTube" icon="alert" sub="Their terms of service do not allow a program to search them, so these engines are off unless an admin switches them on.">
+        <SettingRow title="Use the Google, Yahoo and YouTube engines"
+          help={<>They read the result pages of Google (web, Scholar, News, Videos, Pictures), Yahoo and YouTube the way a browser would. Off, nobody on this box asks them and search works with the other engines. {!isAdmin && <b>Only an admin can change this.</b>}</>}>
+          <Switch checked={allowed} disabled={!isAdmin} onChange={v => v ? setConfirmAllow(true) : allow(false)} label="Use the Google, Yahoo and YouTube engines" />
+        </SettingRow>
+        {allowed && <div className="callout warn"><Icon name="alert" size={15} /><div>
+          <b>On{settings.restricted_engines_by ? <>, switched on by {settings.restricted_engines_by}</> : null}{settings.restricted_engines_at ? <> on {fmtDateTime(settings.restricted_engines_at)}</> : null}.</b> Searches
+          go to Google, Yahoo and YouTube from this box’s internet address, which their terms do not allow. That is the responsibility of whoever runs this box, not of Pocket Search; they can block the address or act on their terms.
+        </div></div>}
+      </Section>
       <Section title="Search engines" icon="globe" actions={<>
         <button type="button" className="btn sm" onClick={() => run('engine')} disabled={!settings.engine_ready}><Icon name="refresh" size={14} />Test the engine</button>
         <button type="button" className="btn sm ghost" onClick={() => setConfirmReset(true)} disabled={!changed}>Back to defaults</button>
@@ -235,10 +259,10 @@ function EnginesTab() {
               {rows.map(r => (
                 <li key={r.name} className={`eng-row ${r.on ? '' : 'is-off'}`}>
                   <div className="grow">
-                    <div className="eng-name">{r.name}{!r.enabled && <span className="badge">off by default</span>}</div>
+                    <div className="eng-name">{r.name}{!r.enabled && <span className="badge">off by default</span>}{r.restricted && <span className="badge warn" title="Its terms of service do not allow searches by a program">{allowed ? 'against its terms' : 'off for this box'}</span>}</div>
                     <div className="eng-sub">!{r.shortcut}{r.time_range ? ' · dates' : ''}{r.safe_search ? ' · safe search' : ''}{r.paging ? ' · more pages' : ''}</div>
                   </div>
-                  <Switch checked={r.on} onChange={v => toggle(r, v)} label={`Use ${r.name}`} size="sm" />
+                  <Switch checked={r.on} onChange={v => toggle(r, v)} label={`Use ${r.name}`} size="sm" disabled={r.restricted && !allowed} />
                 </li>
               ))}
             </ul>
@@ -246,6 +270,15 @@ function EnginesTab() {
           <p className="muted small mt-sm">{rows.filter(r => r.on).length} of {rows.length} on. Tip: <code>!bing</code>-style SearXNG shortcuts are not needed — use a bang like <code>!b</code> to go to the site itself.</p>
         </>}
       </Section>
+      {confirmAllow && <Confirm title="Switch on the Google, Yahoo and YouTube engines?" confirmLabel="I understand, switch them on" onCancel={() => setConfirmAllow(false)} onConfirm={() => allow(true)} message={<>
+        <p>Before you do, know what it means:</p>
+        <ul className="confirm-list">
+          <li><b>Their terms forbid it.</b> Google, Yahoo and YouTube do not allow searches by a program. Pocket Search has no permission from them.</li>
+          <li><b>It comes from your address.</b> Every search by anyone on this box goes to them from this box’s internet connection. They can block that address or act on their terms.</li>
+          <li><b>It is your responsibility.</b> You switch it on for everyone here, and it is kept on record that you did.</li>
+        </ul>
+        <p className="muted small">Search works without them, and you can switch them off again here at any time.</p>
+      </>} />}
       {confirmReset && <Confirm danger={false} title="Back to the default engines?" message="Every engine is switched on or off as SearXNG ships it." confirmLabel="Use the defaults" onCancel={() => setConfirmReset(false)} onConfirm={reset} />}
     </div>
   )

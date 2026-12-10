@@ -45,6 +45,7 @@ func (s *Server) publicSettings(ctx context.Context, u *store.User, st store.Set
 		"title": st.Title, "date_format": st.DateFormat, "time_format": st.TimeFormat,
 		"safe_search": st.SafeSearch, "language": st.Language, "default_category": st.DefaultCategory, "new_tab": st.NewTab,
 		"suggestions": st.Suggestions, "reader_images": st.ReaderImages, "engines_off": off, "engines_on": on,
+		"restricted_engines": st.RestrictedEngines, "restricted_engines_by": st.RestrictedEnginesBy, "restricted_engines_at": st.RestrictedEnginesAt,
 		"history": st.History, "history_days": st.HistoryDays, "apps_in_results": st.AppsInResults, "apps": apps,
 		"ai_answers": st.AIAnswers, "ai_read_pages": st.AIReadPages, "ai_provider": st.AIProvider, "ai_pocket_model": st.AIPocketModel,
 		"openai_api_key": mask(st.OpenAIKey), "openai_model": st.OpenAIModel, "openai_base_url": st.OpenAIBaseURL,
@@ -83,6 +84,25 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		if cur.Title == "" {
 			cur.Title = store.DefaultTitle
 		}
+	}
+	// The Google, Yahoo and YouTube engines: the whole box's, and the admin's
+	// who switches them on (their terms do not allow searches by a program).
+	boxChanged := isAdmin && keys["title"]
+	if keys["restricted_engines"] && in.RestrictedEngines != cur.RestrictedEngines {
+		if !isAdmin {
+			writeErr(w, http.StatusForbidden, "only an admin can allow the Google, Yahoo and YouTube engines on this box")
+			return
+		}
+		cur.RestrictedEngines, cur.RestrictedEnginesBy, cur.RestrictedEnginesAt = in.RestrictedEngines, "", ""
+		if in.RestrictedEngines {
+			cur.RestrictedEnginesBy = strings.TrimSpace(me.Name)
+			if cur.RestrictedEnginesBy == "" {
+				cur.RestrictedEnginesBy = me.Email
+			}
+			cur.RestrictedEnginesAt = time.Now().UTC().Format(time.RFC3339)
+			s.log.Warn("Google, Yahoo and YouTube engines switched on for this box", "by", cur.RestrictedEnginesBy)
+		}
+		boxChanged = true
 	}
 	text := func(k string, dst *string, v string) {
 		if keys[k] {
@@ -214,7 +234,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err, "save settings")
 		return
 	}
-	if isAdmin && keys["title"] {
+	if boxChanged {
 		if err := s.store.SaveBoxSettings(r.Context(), cur); err != nil {
 			s.fail(w, err, "save settings")
 			return
@@ -278,7 +298,19 @@ func (s *Server) handleIntegrationTest(w http.ResponseWriter, r *http.Request) {
 		}
 	case "engine":
 		start := time.Now()
-		res, e := s.engine.Search(ctx, engine.Query{Q: "pocket search test", Category: "general", SafeSearch: 1})
+		q := engine.Query{Q: "pocket search test", Category: "general", SafeSearch: 1}
+		// the engines a search here would ask, in one go (as a next page
+		// does): never SearXNG's own defaults, which hold the Google, Yahoo
+		// and YouTube engines whether this box allows them or not
+		lanes, lerr := s.lanesFor(ctx, st, "general", 2)
+		if lerr != nil {
+			err = lerr
+			break
+		}
+		if len(lanes) > 0 {
+			q.Engines = lanes[0]
+		}
+		res, e := s.engine.Search(ctx, q)
 		if e != nil {
 			err = e
 			break

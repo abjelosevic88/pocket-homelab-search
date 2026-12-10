@@ -61,7 +61,15 @@ func (s *Server) lanesFor(ctx context.Context, st store.Settings, cat string, pa
 	}
 	all, err := s.engineList(ctx)
 	if err != nil {
+		if !st.RestrictedEngines {
+			// a plain search would ask SearXNG's own defaults, the Google,
+			// Yahoo and YouTube engines among them
+			return nil, errors.New("the search engine did not say which engines it has; try again in a moment")
+		}
 		return nil, nil
+	}
+	if !st.RestrictedEngines {
+		all = engine.Allowed(all) // not asked, whatever a person switched on
 	}
 	picked := engine.Pick(all, cat, st.EnginesOff, st.EnginesOn)
 	if picked != nil && len(picked) == 0 {
@@ -74,6 +82,9 @@ func (s *Server) lanesFor(ctx context.Context, st store.Settings, cat string, pa
 			}
 		}
 		if len(picked) == 0 {
+			if !st.RestrictedEngines {
+				return nil, errors.New("every search engine for " + strings.ToLower(categories[cat]) + " is switched off (Settings → Engines)")
+			}
 			return nil, nil
 		}
 	}

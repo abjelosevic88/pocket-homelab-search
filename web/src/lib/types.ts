@@ -83,7 +83,7 @@ export interface Article {
   content: string; words: number; minutes: number; embeds: number
 }
 
-export interface EngineRow { name: string; shortcut: string; categories: string[]; enabled: boolean; paging: boolean; time_range: boolean; safe_search: boolean; on: boolean }
+export interface EngineRow { name: string; shortcut: string; categories: string[]; enabled: boolean; paging: boolean; time_range: boolean; safe_search: boolean; on: boolean; restricted: boolean }
 export interface Engines { categories: Record<string, string>; engines: Record<string, EngineRow[]> }
 
 export interface Dashboard {
@@ -109,6 +109,10 @@ export interface Settings {
   reader_images: boolean
   engines_off: string[]
   engines_on: string[]
+  /** box-wide, an admin's choice: the Google, Yahoo and YouTube engines may be asked */
+  restricted_engines: boolean
+  restricted_engines_by: string
+  restricted_engines_at: string
   history: boolean
   history_days: number
   apps_in_results: boolean

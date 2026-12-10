@@ -397,6 +397,32 @@ func (c *SearXNG) Engines(ctx context.Context) ([]Info, error) {
 	return out, nil
 }
 
+// Restricted reports whether an engine reads the result pages of a company
+// whose terms of service do not allow searches by a program: every Google
+// engine (Programmable Search, Scholar, News, Videos, Pictures, Play), Yahoo
+// and YouTube. Pocket Search leaves them out until an admin allows them for
+// the box, knowing that (Settings → Engines).
+func Restricted(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	for _, p := range []string{"google", "yahoo", "youtube"} {
+		if n == p || strings.HasPrefix(n, p+" ") || strings.HasPrefix(n, p+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// Allowed is the list without the restricted engines.
+func Allowed(all []Info) []Info {
+	out := make([]Info, 0, len(all))
+	for _, e := range all {
+		if !Restricted(e.Name) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // Pick is the engine list for one category given a person's choices: nil
 // when they changed nothing there (SearXNG's own defaults apply).
 func Pick(all []Info, category string, off, on []string) []string {

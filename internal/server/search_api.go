@@ -485,6 +485,9 @@ func (s *Server) handleEngines(w http.ResponseWriter, r *http.Request) {
 	type row struct {
 		engine.Info
 		On bool `json:"on"`
+		// Restricted: a Google, Yahoo or YouTube engine; never on while the
+		// box does not allow them (settings restricted_engines)
+		Restricted bool `json:"restricted"`
 	}
 	out := map[string][]row{}
 	for _, cat := range []string{"general", "images", "videos", "news", "music", "it", "science", "files", "map", "social media"} {
@@ -492,9 +495,13 @@ func (s *Server) handleEngines(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, e := range list {
 		use := (e.Enabled && !off[e.Name]) || (!e.Enabled && on[e.Name])
+		restricted := engine.Restricted(e.Name)
+		if restricted && !st.RestrictedEngines {
+			use = false
+		}
 		for _, c := range e.Categories {
 			if _, ok := out[c]; ok {
-				out[c] = append(out[c], row{e, use})
+				out[c] = append(out[c], row{e, use, restricted})
 			}
 		}
 	}

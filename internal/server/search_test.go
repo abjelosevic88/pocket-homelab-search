@@ -87,7 +87,7 @@ func newApp(t *testing.T, tweaks ...func(*config.Config)) *app {
 		case "/autocompleter":
 			_ = json.NewEncoder(w).Encode([]any{r.URL.Query().Get("q"), []string{"golang", "goland"}})
 		case "/config":
-			_, _ = io.WriteString(w, `{"engines":[{"name":"google","categories":["general"],"enabled":true,"shortcut":"go"},{"name":"brave","categories":["general"],"enabled":true,"shortcut":"br"},{"name":"mojeek","categories":["general"],"enabled":false,"shortcut":"mjk"},{"name":"wikidata","categories":["general"],"enabled":true,"shortcut":"wd"}]}`)
+			_, _ = io.WriteString(w, `{"engines":[{"name":"bing","categories":["general"],"enabled":true,"shortcut":"bi"},{"name":"google","categories":["general"],"enabled":true,"shortcut":"go"},{"name":"google scholar","categories":["science"],"enabled":true,"shortcut":"gos"},{"name":"semantic scholar","categories":["science"],"enabled":true,"shortcut":"se"},{"name":"youtube","categories":["videos"],"enabled":true,"shortcut":"yt"},{"name":"dailymotion","categories":["videos"],"enabled":true,"shortcut":"dm"},{"name":"yahoo","categories":["general"],"enabled":false,"shortcut":"yh"},{"name":"brave","categories":["general"],"enabled":true,"shortcut":"br"},{"name":"mojeek","categories":["general"],"enabled":false,"shortcut":"mjk"},{"name":"wikidata","categories":["general"],"enabled":true,"shortcut":"wd"}]}`)
 		default:
 			f.mu.Lock()
 			body, ok := f.pages[r.URL.Path]
@@ -231,7 +231,7 @@ func TestSearchAppliesOnlyMyRules(t *testing.T) {
 
 func TestSafeSearchAndEnginesFollowMySettings(t *testing.T) {
 	a := newApp(t)
-	a.ok(a.alice, "PUT", "/api/v1/settings", map[string]any{"safe_search": 2, "language": "de", "engines_off": []string{"google"}, "engines_on": []string{"mojeek"}})
+	a.ok(a.alice, "PUT", "/api/v1/settings", map[string]any{"safe_search": 2, "language": "de", "engines_off": []string{"bing"}, "engines_on": []string{"mojeek"}})
 	a.ok(a.alice, "GET", "/api/v1/search?q=x&cat=general&time=week&page=2", nil)
 	q := a.eng.last()
 	if q.Get("safesearch") != "2" || q.Get("language") != "de" || q.Get("time_range") != "week" || q.Get("pageno") != "2" || q.Get("categories") != "" {
@@ -249,7 +249,7 @@ func TestSafeSearchAndEnginesFollowMySettings(t *testing.T) {
 		t.Fatalf("bob's safe search = %v", m["safe_search"])
 	}
 	// every engine of a category off → a plain message, no search
-	a.ok(a.alice, "PUT", "/api/v1/settings", map[string]any{"engines_off": []string{"google", "brave"}, "engines_on": []string{}})
+	a.ok(a.alice, "PUT", "/api/v1/settings", map[string]any{"engines_off": []string{"bing", "brave"}, "engines_on": []string{}})
 	if code, m, _ := a.call(a.alice, "GET", "/api/v1/search?q=z", nil); code != 502 || !strings.Contains(m["error"].(string), "switched off") {
 		t.Fatalf("all off → %d %v", code, m)
 	}
@@ -606,6 +606,102 @@ func TestSameSearchAtOnceAsksTheEngineOnce(t *testing.T) {
 	}
 }
 
+// The Google, Yahoo and YouTube engines read result pages their companies'
+// terms keep from programs: nobody's search asks them until an admin allows
+// them for the box, and only an admin can.
+func TestRestrictedEnginesNeedAnAdmin(t *testing.T) {
+	a := newApp(t)
+	askedAny := func(names ...string) string {
+		a.eng.mu.Lock()
+		defer a.eng.mu.Unlock()
+		for _, q := range a.eng.asked {
+			if q.Get("engines") == "" {
+				return "a search without engines named (SearXNG's own defaults)"
+			}
+			for _, e := range strings.Split(q.Get("engines"), ",") {
+				for _, n := range names {
+					if e == n {
+						return e
+					}
+				}
+			}
+		}
+		return ""
+	}
+	row := func(tok, cat, name string) map[string]any {
+		t.Helper()
+		m := a.ok(tok, "GET", "/api/v1/engines", nil)
+		for _, r := range m["engines"].(map[string]any)[cat].([]any) {
+			if r.(map[string]any)["name"] == name {
+				return r.(map[string]any)
+			}
+		}
+		t.Fatalf("no engine %s in %s", name, cat)
+		return nil
+	}
+	for _, n := range []string{"google", "google scholar", "Google CSE", "google.images", "yahoo", "yahoo news", "youtube"} {
+		if !engine.Restricted(n) {
+			t.Fatalf("%s is not restricted", n)
+		}
+	}
+	for _, n := range []string{"bing", "semantic scholar", "brave", "googlish", "duckduckgo"} {
+		if engine.Restricted(n) {
+			t.Fatalf("%s is restricted", n)
+		}
+	}
+
+	// off as it comes: not asked, also not when somebody switches one on for themselves
+	if m := a.ok(a.alice, "GET", "/api/v1/settings", nil); m["restricted_engines"] != false {
+		t.Fatalf("on by default: %v", m["restricted_engines"])
+	}
+	a.ok(a.bob, "PUT", "/api/v1/settings", map[string]any{"engines_on": []string{"yahoo", "google"}})
+	a.ok(a.bob, "GET", "/api/v1/search?q=one&full=1&nohistory=1", nil)
+	a.ok(a.alice, "GET", "/api/v1/search?q=two&cat=videos&full=1&nohistory=1", nil)
+	a.ok(a.alice, "GET", "/api/v1/search?q=three&cat=science&full=1&nohistory=1", nil)
+	a.ok(a.alice, "POST", "/api/v1/integrations/test", map[string]any{"which": "engine"})
+	if e := askedAny("google", "google scholar", "yahoo", "youtube"); e != "" {
+		t.Fatalf("asked while the box does not allow it: %s", e)
+	}
+	if r := row(a.bob, "general", "google"); r["restricted"] != true || r["on"] != false {
+		t.Fatalf("google row while off: %v", r)
+	}
+	if r := row(a.bob, "general", "bing"); r["restricted"] != false || r["on"] != true {
+		t.Fatalf("bing row: %v", r)
+	}
+
+	// only an admin allows them, and it is on record who did
+	if code, _, _ := a.call(a.bob, "PUT", "/api/v1/settings", map[string]any{"restricted_engines": true}); code != 403 {
+		t.Fatalf("a member switched them on: %d", code)
+	}
+	m := a.ok(a.alice, "PUT", "/api/v1/settings", map[string]any{"restricted_engines": true})
+	if m["restricted_engines"] != true || m["restricted_engines_by"] != "Alice" || m["restricted_engines_at"] == "" {
+		t.Fatalf("after switching on: %v %v %v", m["restricted_engines"], m["restricted_engines_by"], m["restricted_engines_at"])
+	}
+	if m := a.ok(a.bob, "GET", "/api/v1/settings", nil); m["restricted_engines"] != true || m["restricted_engines_by"] != "Alice" {
+		t.Fatalf("bob does not see it: %v", m["restricted_engines"])
+	}
+	a.ok(a.bob, "GET", "/api/v1/search?q=four&full=1&nohistory=1", nil)
+	if askedAny("google") == "" || askedAny("yahoo") == "" {
+		t.Fatal("allowed, and bob's google and yahoo were not asked")
+	}
+	if r := row(a.bob, "general", "yahoo"); r["restricted"] != true || r["on"] != true {
+		t.Fatalf("yahoo row while on: %v", r)
+	}
+
+	// and off again
+	m = a.ok(a.alice, "PUT", "/api/v1/settings", map[string]any{"restricted_engines": false})
+	if m["restricted_engines"] != false || m["restricted_engines_by"] != "" || m["restricted_engines_at"] != "" {
+		t.Fatalf("after switching off: %v", m)
+	}
+	a.eng.mu.Lock()
+	a.eng.asked = nil
+	a.eng.mu.Unlock()
+	a.ok(a.bob, "GET", "/api/v1/search?q=five&full=1&nohistory=1", nil)
+	if e := askedAny("google", "yahoo"); e != "" {
+		t.Fatalf("asked after it was switched off: %s", e)
+	}
+}
+
 func TestSlowEngineDoesNotHoldTheResults(t *testing.T) {
 	a := newApp(t)
 	a.eng.slow = map[string]time.Duration{"brave": 800 * time.Millisecond}
@@ -624,7 +720,7 @@ func TestSlowEngineDoesNotHoldTheResults(t *testing.T) {
 		asked[q.Get("engines")] = true
 	}
 	a.eng.mu.Unlock()
-	if !asked["google"] || !asked["brave"] {
+	if !asked["bing"] || !asked["brave"] {
 		t.Fatalf("engines asked %v", asked)
 	}
 	// naming a category too would make SearXNG ask all of its engines in every lane

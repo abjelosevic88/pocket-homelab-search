@@ -90,7 +90,9 @@ configs:
         - name: vimeo
           disabled: true
         # SearXNG leaves almost every web engine off now (2026-12): these two
-        # still answer from a home address without CAPTCHAs, next to Google CSE
+        # still answer from a home address without CAPTCHAs. Yahoo (like every
+        # Google engine and YouTube) is only asked once an admin allowed it for
+        # the box in Settings → Engines: their terms do not allow programs
         - name: yahoo
           disabled: false
         - name: bing

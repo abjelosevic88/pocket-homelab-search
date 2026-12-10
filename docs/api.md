@@ -14,7 +14,7 @@ JSON over HTTP under `/api/v1`. Authenticate with the session cookie (the UI), o
 | `POST /answer` `{"q", "cat", "time"}` | AI answer from the results: `answer` (with `[n]` citations), `sources`, `provider`. |
 | `GET /read?url=` | The readable article of a page, fetched by the server; pictures point at `/img`. `422` = no article. |
 | `GET /img?u=` · `GET /favicon?d=` | A picture / a site's icon through the server (pictures only). |
-| `GET /engines` | Engines per category and whether you use each. |
+| `GET /engines` | Engines per category and whether you use each. `restricted: true` marks a Google, Yahoo or YouTube engine: never `on`, and never asked, while the box's `restricted_engines` setting is off (the default; `PUT /settings {restricted_engines}` is an admin's, `403` otherwise, and answers who switched it on and when in `restricted_engines_by` / `_at`). |
 | `GET /search?q=` (no `/api/v1`) · `GET /opensearch.xml` | The browser search-engine address (bangs jump server-side) and its description. |
 
 ## Yours
